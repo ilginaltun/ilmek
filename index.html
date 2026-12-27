@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ilmek">
 <title>ilmek: zaman takibi</title>
 <style>
 :root{--bg:#f1f4f6;--card:#fff;--ink:#191c26;--mut:#5f6675;--line:#dfe4e9;--hole:#e9edf1;--sel:#191c26;--selink:#fff;--bad:#c22f30;color-scheme:light}
@@ -93,6 +96,13 @@ label.fl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--m
 #toast button{background:none;color:inherit;border:0;text-decoration:underline;padding:0;min-height:0}
 .empty{padding:16px 18px;margin-bottom:16px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 @media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:16px}.brushes{flex-direction:row;flex-wrap:wrap;margin:0}.brush{width:auto}.brush .h{display:none}main{padding:16px 16px 90px}.cards,.split{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:minmax(0,1fr);gap:6px}.set>*:nth-child(even){margin-bottom:14px}}
+.oneday{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.oneday .c{height:62px;padding:0;touch-action:none}
+.oneday .c i{border-radius:8px;align-content:center;gap:5px;font-weight:600;font-size:15px;font-variant-numeric:tabular-nums}
+.oneday .c small{font-size:10px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px}
+.syncline{font-size:13px;color:var(--mut);background:none;border:0;padding:0;min-height:0;text-align:left}.syncline.bad{color:var(--bad)}
+@media(max-width:860px){input:not([type=checkbox]),select{font-size:16px}aside{gap:14px}}
+@media(hover:none){.kb{display:none}}
 @media print{aside,nav,#toast{display:none!important}.app{display:block}}
 </style>
 </head>
@@ -100,6 +110,7 @@ label.fl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--m
 <div class="app">
 <aside>
   <svg class="logo" id="logo" role="img" aria-label="ilmek"></svg>
+  <button class="syncline" id="sync" data-act="tab" data-v="set" hidden></button>
   <section id="timer" aria-label="Kronometre"></section>
   <section><h3>Kategoriler</h3><p class="mut sm" style="margin-bottom:8px">Birini seç, ızgarada sürükle. Sağdaki süre bugünün toplamı.</p><div class="brushes" id="brushes"></div></section>
 </aside>
@@ -110,6 +121,9 @@ label.fl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--m
 <script>
 'use strict';
 // Zamanlar "duvar saati" ms olarak tutulur (yerel saat UTC gibi yazılır); yaz saati geçişleri ızgarayı bozmaz.
+/* ==== EŞİTLEME AYARI: Supabase projenden bu iki değeri yapıştır. Boş kalırsa uygulama yalnızca bu cihazda çalışır.
+   Buraya sadece "publishable" anahtar konur; "secret" anahtarı asla koyma. ==== */
+const SUPA={url:'https://epakobhgdhlqltzrbhsb.supabase.co',key:'sb_publishable_X-H9bkmzxPvGmPF30qbKrg_WSL3WQ0I'};
 const MIN=6e4,H=36e5,D=864e5,KEY='ilmek.v1';
 const now=()=>Date.now()-new Date().getTimezoneOffset()*MIN;
 const PAL={mavi:['#257de0','#338ced'],turuncu:['#f47230','#e76624'],turkuaz:['#00b894','#00a888'],sarı:['#f2a600','#d28e05'],pembe:['#ee7fac','#e24d8b'],yeşil:['#008a17','#0aac23'],mor:['#6a4ce2','#9887ef'],kırmızı:['#ec4647','#eb6263'],gri:['#7d8594','#8b93a1'],kahve:['#8a5a3c','#b07b58'],lacivert:['#24407f','#5f7fc9'],zeytin:['#7f8a1e','#a3ae3f']};
@@ -122,13 +136,14 @@ const uid=()=>'k'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function clean(o){ // dışarıdan gelen veriyi doğrula
   if(!o||!Array.isArray(o.cats)||!Array.isArray(o.segs)||!o.cats.length)throw Error('Bu dosya bir ilmek yedeği değil.');
   const f=fresh(),okId=x=>/^\w{1,40}$/.test(x);
-  f.cats=o.cats.filter(c=>c&&okId(c.id)).slice(0,12).map(c=>({id:c.id,n:String(c.n).slice(0,40),p:PAL[c.p]?c.p:'gri'}));
+  f.cats=o.cats.filter(c=>c&&okId(c.id)).slice(0,60).map(c=>({id:c.id,n:String(c.n).slice(0,40),p:PAL[c.p]?c.p:'gri'}));
   if(!f.cats.length)throw Error('Dosyada geçerli kategori yok.');
   const has=c=>f.cats.some(k=>k.id===c),num=Number.isFinite;
   let end=-Infinity;
   for(const s of o.segs.filter(s=>s&&num(s.a)&&num(s.b)&&s.b>s.a&&has(s.c)).sort((x,y)=>x.a-y.a)){const a=Math.max(s.a,end);if(s.b>a){f.segs.push({a,b:s.b,c:s.c});end=s.b}}
-  f.goals=(o.goals||[]).filter(g=>g&&has(g.c)&&g.h>0).map(g=>({id:uid(),c:g.c,h:+g.h,per:g.per==='week'?'week':'day',dir:g.dir==='max'?'max':'min'}));
-  f.routines=(o.routines||[]).filter(r=>r&&has(r.c)&&num(r.f)&&num(r.t)&&Array.isArray(r.d)&&num(r.s)&&num(r.up)).map(r=>({id:uid(),c:r.c,f:r.f,t:r.t,d:r.d.filter(x=>x>=0&&x<7),s:r.s,up:r.up}));
+  const gid=x=>okId(x)?x:uid();
+  f.goals=(o.goals||[]).filter(g=>g&&has(g.c)&&g.h>0).map(g=>({id:gid(g.id),c:g.c,h:+g.h,per:g.per==='week'?'week':'day',dir:g.dir==='max'?'max':'min'}));
+  f.routines=(o.routines||[]).filter(r=>r&&has(r.c)&&num(r.f)&&num(r.t)&&Array.isArray(r.d)&&num(r.s)&&num(r.up)).map(r=>({id:gid(r.id),c:r.c,f:r.f,t:r.t,d:r.d.filter(x=>x>=0&&x<7),s:r.s,up:r.up}));
   if(o.timer&&has(o.timer.c)&&num(o.timer.a))f.timer={c:o.timer.c,a:o.timer.a};
   const s=o.set||{};
   f.set={res:s.res===30?30:60,start:s.start>=0&&s.start<=12?Math.floor(s.start):6,shape:['box','line','x','abc'].includes(s.shape)?s.shape:'box',theme:['light','dark'].includes(s.theme)?s.theme:'auto'};
@@ -137,11 +152,12 @@ function clean(o){ // dışarıdan gelen veriyi doğrula
 let S;const RAW=(()=>{try{return localStorage.getItem(KEY)}catch{return null}})();
 let loadErr=false;
 try{S=RAW?clean(JSON.parse(RAW)):fresh()}catch{S=fresh();loadErr=true;try{localStorage.setItem(KEY+'.bozuk',RAW)}catch{}}
-let ui={tab:'grid',brush:S.cats[0].id,per:'month',at:now(),sper:'month',sat:now(),foc:S.cats[0].id,vs:'',cur:null};
+let ui={tab:'grid',brush:S.cats[0].id,per:innerWidth<=860?'day':'month',at:now(),sper:'month',sat:now(),foc:S.cats[0].id,vs:'',cur:null};
 let undo=[];
 const snap=()=>{undo.push({segs:S.segs,cats:structuredClone(S.cats),goals:structuredClone(S.goals),routines:structuredClone(S.routines)});if(undo.length>50)undo.shift()};
 function doUndo(){const u=undo.pop();if(!u)return;Object.assign(S,u);if(S.timer&&!cat(S.timer.c))S.timer=null;commit();toast('Geri alındı.')}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('Kaydedilemedi: tarayıcı depolamaya izin vermiyor. Ayarlar’dan yedek indir.')}}
+function save(){persist();soon()}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('Kaydedilemedi: tarayıcı depolamaya izin vermiyor. Ayarlar’dan yedek indir.')}}
 function commit(){fix();save();render()}
 function fix(){const h=id=>S.cats.some(c=>c.id===id);if(ui.brush!=='x'&&!h(ui.brush))ui.brush=S.cats[0].id;if(!h(ui.foc))ui.foc=S.cats[0].id;if(!h(ui.vs)||ui.vs===ui.foc)ui.vs=''}
 const cat=id=>S.cats.find(c=>c.id===id);
@@ -160,12 +176,13 @@ const sum=(a,b,c)=>within(a,b).reduce((t,s)=>t+(!c||s.c===c?s.b-s.a:0),0);
 /* ---- takvim ---- */
 const off=()=>S.set.start*H,day=t=>Math.floor((t-off())/D)*D,dow=d=>(Math.floor(d/D)+3)%7,U=d=>new Date(d);
 function range(per,at){const d=day(at),y=U(d).getUTCFullYear(),m=U(d).getUTCMonth();
+  if(per==='day')return[d,d+D];
   if(per==='week'){const a=d-dow(d)*D;return[a,a+7*D]}
   if(per==='month')return[Date.UTC(y,m,1),Date.UTC(y,m+1,1)];
   if(per==='year')return[Date.UTC(y,0,1),Date.UTC(y+1,0,1)];
   return[S.segs.length?day(S.segs[0].a):day(now()),day(now())+D]}
 const fd=d=>U(d).getUTCDate()+' '+MON[U(d).getUTCMonth()];
-function title(per,[a,b]){return per==='week'?`${fd(a)} – ${fd(b-D)} ${U(b-D).getUTCFullYear()}`:per==='month'?`${MONL[U(a).getUTCMonth()]} ${U(a).getUTCFullYear()}`:per==='year'?U(a).getUTCFullYear():'Tüm zamanlar'}
+function title(per,[a,b]){return per==='day'?(a===day(now())?'Bugün':`${fd(a)} ${DOWL[dow(a)]}`):per==='week'?`${fd(a)} – ${fd(b-D)} ${U(b-D).getUTCFullYear()}`:per==='month'?`${MONL[U(a).getUTCMonth()]} ${U(a).getUTCFullYear()}`:per==='year'?U(a).getUTCFullYear():'Tüm zamanlar'}
 const p2=n=>String(n).padStart(2,'0');
 const clock=t=>{const m=Math.floor((((t%D)+D)%D)/MIN);return p2(Math.floor(m/60))+':'+p2(m%60)};
 function dur(ms){if(ms<=0)return'0';if(ms<MIN)return Math.round(ms/1000)+' sn';const m=Math.round(ms/MIN),h=Math.floor(m/60);return(h?h.toLocaleString('tr')+' sa':'')+(m%60?(h?' ':'')+m%60+' dk':'')}
@@ -194,27 +211,33 @@ function tick(){const el=$('#clk'),s=S.timer?Math.max(0,Math.floor((now()-S.time
 let G={rows:[],n:24};
 const cellA=(r,i)=>G.rows[r]+off()+i*S.set.res*MIN;
 function bar(per,at,pre,ps){const r=range(per,at),cur=r[1]>day(now());return`<div class="bar"><div class="row"><h2>${title(per,r)}</h2>${per==='all'?'':`<button data-act="${pre}nav" data-v="-1" aria-label="Önceki">‹</button><button data-act="${pre}nav" data-v="1" aria-label="Sonraki" ${cur?'disabled':''}>›</button>${cur?'':`<button data-act="${pre}today">Bugüne dön</button>`}`}</div>${segc(pre+'per',ps,per)}</div>`}
+const GP=[['day','Gün'],['week','Hafta'],['month','Ay']];
 function vGrid(){
   const [a,b]=range(ui.per,ui.at),td=day(now()),n=1440/S.set.res;G={rows:[],n};
   for(let d=Math.min(b-D,td);d>=a;d-=D)G.rows.push(d);
   if(ui.cur)ui.cur=[Math.min(ui.cur[0],G.rows.length-1),Math.min(ui.cur[1],n-1)];
-  let h='<div></div>';for(let i=0;i<24;i++)h+=`<div class="hd" style="grid-column:span ${n/24}">${(i+S.set.start)%24}</div>`;h+='<div></div>';
   const N=now(),per=S.set.res*MIN;
+  const style=(o,x,y)=>{if(!o.length)return'';if(o.length===1&&o[0].a<=x&&o[0].b>=y)return`background-color:${col(o[0].c)}`;const g=[];let p=0;for(const s of o){const f=Math.max(0,(s.a-x)/per*100),t=Math.min(100,(s.b-x)/per*100);if(f>p)g.push(`var(--hole) ${p}% ${f}%`);g.push(`${col(s.c)} ${f}% ${t}%`);p=t}if(p<100)g.push(`var(--hole) ${p}% 100%`);return`background-image:linear-gradient(90deg,${g.join(',')})`};
+  const foot=`<div class="bar" style="margin-top:12px"><p class="mut sm">Aynı renge tekrar dokunursan silinir.<span class="kb"> Kategoriler: 1–9, silgi: 0, geri al: ⌘Z / Ctrl+Z.</span></p><button data-act="undo" ${undo.length?'':'disabled'}>Geri al</button></div>`;
+  const hello=S.segs.length?'':`<div class="card empty"><p><b>Daha hiç kayıt yok.</b> Bir kategori seç ve geçen saatlerin üstünden sürükle.</p><button data-act="demo">Örnek veriyle dene</button></div>`;
+  if(ui.per==='day'){let q='';const tot=sum(a+off(),b+off());
+    for(let i=0;i<n;i++){const x=cellA(0,i),y=x+per,o=within(x,y),full=o.length===1&&o[0].b-o[0].a===per,k=full&&cat(o[0].c);
+      q+=`<div class="c${o.length?' on':''}${x>N?' fut':''}${ui.cur&&ui.cur[1]===i?' cur':''}" data-r="0" data-i="${i}"><i style="${style(o,x,y)}${k?';color:'+(k.p==='sarı'?'#0b0b0b':'#fff'):''}">${S.set.res===60?U(x).getUTCHours():clock(x)}${o.length?`<small>${esc(k?k.n:cat(o[0].c).n+(o.length>1?' +':''))}</small>`:''}</i></div>`}
+    return bar(ui.per,ui.at,'g',GP)+hello+`<div class="card" style="padding:12px"><div class="oneday" id="grid" tabindex="0" role="application" aria-label="Günün saatleri. Ok tuşlarıyla gez, Enter ile boya, Delete ile sil.">${q}</div></div><p class="sm mut" style="margin-top:10px">Kayıtlı: ${dur(tot)}</p>`+foot}
+  let h='<div></div>';for(let i=0;i<24;i++)h+=`<div class="hd" style="grid-column:span ${n/24}">${(i+S.set.start)%24}</div>`;h+='<div></div>';
   G.rows.forEach((d,r)=>{const segs=within(d+off(),d+off()+D);
     h+=`<div class="lab ${d===td?'now':dow(d)>4?'we':''}">${d===td?'Bugün':U(d).getUTCDate()+' '+DOW[dow(d)]}</div>`;
     let tot=0;for(const s of segs)tot+=s.b-s.a;
     for(let i=0;i<n;i++){const x=cellA(r,i),y=x+per,o=segs.filter(s=>s.b>x&&s.a<y);let st='',tx='',cl='';
       if(o.length){cl=' on';
-        if(o.length===1&&o[0].a<=x&&o[0].b>=y)st=`background-color:${col(o[0].c)}`;
-        else{const g=[];let p=0;for(const s of o){const f=Math.max(0,(s.a-x)/per*100),t=Math.min(100,(s.b-x)/per*100);if(f>p)g.push(`var(--hole) ${p}% ${f}%`);g.push(`${col(s.c)} ${f}% ${t}%`);p=t}if(p<100)g.push(`var(--hole) ${p}% 100%`);st=`background-image:linear-gradient(90deg,${g.join(',')})`}
+        st=style(o,x,y);
         if(o[0].a>=x)cl+=' l';if(o[o.length-1].b<=y)cl+=' r';
         if(S.set.shape==='abc'){const k=cat(o[0].c);tx=esc([...k.n].slice(0,2).join(''));st+=`;color:${k.p==='sarı'?'#0b0b0b':'#fff'}`}}
       h+=`<div class="c${cl}${x>N?' fut':''}${ui.cur&&ui.cur[0]===r&&ui.cur[1]===i?' cur':''}" data-r="${r}" data-i="${i}"><i style="${st}">${tx}</i></div>`}
     h+=`<div class="lab tot">${tot?nf(tot/H)+' sa':''}</div>`});
-  return bar(ui.per,ui.at,'g',[['week','Hafta'],['month','Ay']])+
-  (S.segs.length?'':`<div class="card empty"><p><b>Daha hiç kayıt yok.</b> Soldan bir kategori seç ve aşağıda geçen saatlerin üstünden sürükle.</p><button data-act="demo">Örnek veriyle dene</button></div>`)+
-  `<div class="card gridwrap"><div class="grid ${ui.per} s-${S.set.shape}" id="grid" tabindex="0" role="application" aria-label="Saat ızgarası. Ok tuşlarıyla gez, Enter ile boya, Delete ile sil." style="grid-template-columns:64px repeat(${n},minmax(0,1fr)) 62px">${h}</div></div>
-  <div class="bar" style="margin-top:12px"><p class="mut sm">Aynı renge tekrar tıklarsan silinir. Kategoriler: 1–9, silgi: 0, geri al: ⌘Z / Ctrl+Z.</p><button data-act="undo" ${undo.length?'':'disabled'}>Geri al</button></div>`;
+  return bar(ui.per,ui.at,'g',GP)+
+  hello+
+  `<div class="card gridwrap"><div class="grid ${ui.per} s-${S.set.shape}" id="grid" tabindex="0" role="application" aria-label="Saat ızgarası. Ok tuşlarıyla gez, Enter ile boya, Delete ile sil." style="grid-template-columns:64px repeat(${n},minmax(0,1fr)) 62px">${h}</div></div>`+foot;
 }
 
 function collect(a,b){ // saat sınırlarında bölerek topla
@@ -265,7 +288,83 @@ function vRoutines(){
 function vSet(){const s=S.set;
   return`<div class="bar"><h2>Ayarlar</h2></div><div class="card set"><span>Kutu süresi</span><div>${segc('res',[[60,'1 saat'],[30,'30 dakika']],s.res)}</div><span>Görünüm</span><div>${segc('shape',[['box','Kare'],['line','Şerit'],['x','Çapraz dikiş'],['abc','Harfli']],s.shape)}</div><span>Tema</span><div>${segc('theme',[['auto','Sisteme uy'],['light','Açık'],['dark','Koyu']],s.theme)}</div><label for="st">Günün başladığı saat</label><div><select id="st" data-ch="start">${Array.from({length:13},(_,i)=>`<option value="${i}" ${i===s.start?'selected':''}>${p2(i)}:00</option>`).join('')}</select></div></div>
   <h2 class="sect">Kategoriler</h2><div class="card">${S.cats.map(c=>`<div class="cat">${dot(c.id)}<input value="${esc(c.n)}" maxlength="40" data-ch="cname" data-id="${c.id}" aria-label="Kategori adı"><select data-ch="ccol" data-id="${c.id}" aria-label="Renk">${Object.keys(PAL).map(p=>`<option ${p===c.p?'selected':''}>${p}</option>`).join('')}</select><button data-act="delcat" data-v="${c.id}" ${S.cats.length<2?'disabled':''}>Sil</button></div>`).join('')}<button data-act="addcat" ${S.cats.length>11?'disabled':''}>Kategori ekle</button></div>
-  <h2 class="sect">Verilerin</h2><div class="card"><p style="max-width:62ch;margin-bottom:14px">Kayıtlar yalnızca bu tarayıcıda durur, hiçbir yere gönderilmez. Tarayıcı verilerini temizlersen onlar da silinir, o yüzden ara sıra yedek indir.</p><div class="row"><button class="pri" data-act="json">Yedek indir (JSON)</button><button data-act="csv">Tablo indir (CSV)</button><button data-act="import">Dosyadan yükle</button><button data-act="print">Yazdır / PDF</button><button data-act="wipe" style="color:var(--bad)">Tüm kayıtları sil</button></div><p class="mut sm" style="margin-top:12px">JSON yüklemek mevcut verinin yerine geçer. CSV yüklemek mevcut verinin üstüne ekler; sütunlar: baslangic, bitis, kategori.</p></div>`}
+  ${vSync()}<h2 class="sect">Verilerin</h2><div class="card"><p style="max-width:62ch;margin-bottom:14px">${user?'Kayıtların bu cihazda ve Supabase projende durur. Yine de ara sıra yedek indirmek iyi olur.':'Kayıtlar yalnızca bu tarayıcıda durur, hiçbir yere gönderilmez. Tarayıcı verilerini temizlersen onlar da silinir, o yüzden ara sıra yedek indir.'}</p><div class="row"><button class="pri" data-act="json">Yedek indir (JSON)</button><button data-act="csv">Tablo indir (CSV)</button><button data-act="import">Dosyadan yükle</button><button data-act="print">Yazdır / PDF</button><button data-act="wipe" style="color:var(--bad)">Tüm kayıtları sil</button></div><p class="mut sm" style="margin-top:12px">JSON yüklemek mevcut verinin yerine geçer. CSV yüklemek mevcut verinin üstüne ekler; sütunlar: baslangic, bitis, kategori.</p></div>`}
+
+/* ---- eşitleme ----
+   Yerel kopya her zaman çalışır; bulutta kullanıcı başına tek satır var. Her eşitlemede üç sürüm karşılaştırılır:
+   son eşitlenen (base), bu cihaz (S) ve bulut. Yalnızca bu cihazda değişen parçalar buluttakinin üstüne işlenir. */
+const ON=!!(SUPA.url&&SUPA.key),MK=KEY+'.sync';
+let sb=null,user=null,syn={t:'',bad:false},timer1=null,running=false,again=false;
+const meta=()=>{try{const m=JSON.parse(localStorage.getItem(MK));return m&&{uid:m.uid,rev:m.rev,base:clean(m.base)}}catch{return null}};
+const setMeta=m=>{try{m?localStorage.setItem(MK,JSON.stringify(m)):localStorage.removeItem(MK)}catch{}};
+const copy=o=>clean(JSON.parse(JSON.stringify(o)));
+const js=JSON.stringify,noUp=r=>js({...r,up:0});
+const sig=o=>js({...o,routines:o.routines.map(r=>({...r,up:0}))});
+function merge(B,L,R){
+  const list=(k,same=js)=>{const bm=new Map(B[k].map(x=>[x.id,x])),lm=new Map(L[k].map(x=>[x.id,x])),o=[];
+    for(const r of R[k]){const b=bm.get(r.id),l=lm.get(r.id);if(!l){if(b)continue;o.push(r);continue}const x=!b||same(l)!==same(b)?{...l}:{...r};if('up'in x)x.up=Math.max(l.up,r.up);o.push(x)}
+    for(const l of L[k])if(!R[k].some(r=>r.id===l.id)){const b=bm.get(l.id);if(!b||same(l)!==same(b))o.push(l)}
+    return o};
+  // zaman çizelgesi: bu cihazın base'e göre değiştirdiği aralıklar
+  const cuts=[...new Set([...B.segs,...L.segs].flatMap(s=>[s.a,s.b]))].sort((x,y)=>x-y),df=[];let i=0,j=0;
+  for(let k=0;k+1<cuts.length;k++){const a=cuts[k],b=cuts[k+1];while(B.segs[i]&&B.segs[i].b<=a)i++;while(L.segs[j]&&L.segs[j].b<=a)j++;
+    const bc=B.segs[i]&&B.segs[i].a<=a?B.segs[i].c:null,lc=L.segs[j]&&L.segs[j].a<=a?L.segs[j].c:null;if(bc===lc)continue;
+    const p=df[df.length-1];if(p&&p.b===a&&p.c===lc)p.b=b;else df.push({a,b,c:lc})}
+  let segs=R.segs;for(const d of df)segs=cut(segs,d.a,d.b);segs=norm([...segs,...df.filter(d=>d.c)]);
+  const cats=list('cats');for(const d of df)if(d.c&&!cats.some(c=>c.id===d.c)){const c=L.cats.find(c=>c.id===d.c);if(c)cats.push(c)}
+  if(!cats.length)cats.push(...L.cats);
+  const set={};for(const k in R.set)set[k]=L.set[k]!==B.set[k]?L.set[k]:R.set[k];
+  return clean({v:1,cats,segs,goals:list('goals'),routines:list('routines',noUp),timer:js(L.timer)!==js(B.timer)?L.timer:R.timer,set});
+}
+const busy=()=>!!drag||!!document.activeElement?.closest?.('main input,main select');
+function soon(ms=1200){if(!user)return;status('Eşitleniyor…');clearTimeout(timer1);timer1=setTimeout(sync,ms)}
+function status(t,bad=false){syn={t,bad};const e=$('#sync');e.hidden=!ON;e.textContent=t;e.classList.toggle('bad',bad)}
+async function sync(){
+  if(!sb||!user)return false;if(running){again=true;return false}
+  if(busy()){soon(3000);return false}
+  running=true;clearTimeout(timer1);let ok=false;
+  try{ok=await(navigator.locks?navigator.locks.request('ilmek-sync',sync1):sync1())}
+  catch(e){console.warn('eşitleme',e);status(navigator.onLine?'Eşitlenemedi, yeniden denenecek':'Çevrimdışı, bağlanınca eşitlenecek',true)}
+  running=false;if(again){again=false;soon(300)}return ok}
+async function sync1(){
+  const uid=user.id,T=()=>sb.from('ilmek'),get=async c=>{const {data,error}=await T().select(c).eq('user_id',uid).maybeSingle();if(error)throw error;return data};
+  for(let n=0;n<5;n++){
+    let m=meta();
+    if(m&&m.uid!==uid){try{localStorage.setItem(KEY+'.onceki-hesap',js(S))}catch{}S=fresh();undo=[];m=null;setMeta(null);persist();fix();render()}
+    let head=await get('rev');if(user?.id!==uid)return false;
+    if(head&&(!m||head.rev!==m.rev)){
+      const row=await get('data,rev');if(user?.id!==uid)return false;if(!row)continue;
+      const R=clean(row.data),L=copy(S);let B=m?.base;
+      if(!B){B=fresh();B.cats=B.cats.filter(c=>L.cats.some(l=>l.id===c.id))}
+      const M=merge(B,L,R);m={uid,rev:row.rev,base:R};head=row;
+      if(js(M)!==js(L)){S=M;undo=[];fix();persist();if(!drag&&!busy())render();else later=true}
+      setMeta(m)}
+    if(S.routines.length&&runRoutines()){persist();if(ui.tab==='grid'&&!busy())render()}
+    const now1=copy(S);
+    if(head&&sig(now1)===sig(m.base)){status('Eşitlendi, '+clock(now()));return true}
+    if(!head){const {data,error}=await T().insert({data:now1,rev:1}).select('rev').maybeSingle();if(error){if(error.code==='23505')continue;throw error}setMeta({uid,rev:data.rev,base:now1})}
+    else{const {data,error}=await T().update({data:now1,rev:m.rev+1,updated_at:new Date().toISOString()}).eq('user_id',uid).eq('rev',m.rev).select('rev');if(error)throw error;if(!data.length)continue;setMeta({uid,rev:data[0].rev,base:now1})}
+  }
+  throw Error('çok fazla çakışma')}
+let later=false;
+const loadLib=()=>window.supabase?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='supabase.js';e.onload=ok;e.onerror=()=>{e.remove();no(Error('kütüphane yüklenemedi'))};document.head.append(e)});
+let connecting=null;
+const connect=()=>!ON||sb?Promise.resolve():connecting||=(async()=>{try{await loadLib();sb=window.supabase.createClient(SUPA.url,SUPA.key);
+  // geri çağrı içinde Supabase'i beklemek kilitlenir; işi sıraya bırak
+  sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>setUser(s?.user||null),0))}catch(e){status(meta()?'Çevrimdışı, bağlanınca eşitlenecek':'Eşitlemeye bağlanılamadı',true)}finally{connecting=null}})();
+function setUser(u){const ch=u?.id!==user?.id;user=u;if(!u)status(meta()?'Oturum kapandı, giriş yap':'Yalnızca bu cihazda. Giriş yap',!!meta());if(ch){if(ui.tab==='set'&&!drag)render();if(u)soon(0)}}
+function vSync(){if(!ON)return'';return`<h2 class="sect">Eşitleme</h2><div class="card">${user?`<p style="margin-bottom:12px"><b>${esc(user.email||'')}</b> olarak giriş yaptın. Aynı hesapla girdiğin her cihaz aynı kayıtları görür.</p><div class="row"><button data-act="syncnow">Şimdi eşitle</button><button data-act="signout">Çıkış yap</button></div>`:`<p style="margin-bottom:12px;max-width:62ch">Giriş yapınca kayıtların telefonunda ve bilgisayarında aynı olur. Bu cihazdaki kayıtlar hesabına eklenir.</p><form class="f" data-form="login"><label class="fl">E-posta<input type="email" name="email" autocomplete="username" required></label><label class="fl">Şifre<input type="password" name="pw" autocomplete="current-password" required></label><button class="pri">Giriş yap</button></form>`}</div>`}
+async function login(f,btn){btn.disabled=true;document.activeElement?.blur();await connect();
+  if(!sb){btn.disabled=false;return toast('Bağlanılamadı. İnternetini kontrol edip yeniden dene.')}
+  const {error}=await sb.auth.signInWithPassword({email:f.get('email').trim(),password:f.get('pw')});btn.disabled=false;
+  toast(error?(error.code==='invalid_credentials'?'E-posta ya da şifre yanlış.':'Giriş yapılamadı: '+error.message):'Giriş yapıldı.')}
+async function signout(){while(running)await new Promise(r=>setTimeout(r,100));
+  if(!await sync())return toast('Son değişiklikler eşitlenemedi, bu yüzden çıkış yapılmadı. Bağlantını kontrol et.');
+  const {error}=await sb.auth.signOut({scope:'local'});if(error)return toast('Çıkış yapılamadı: '+error.message);
+  user=null;clearTimeout(timer1);setMeta(null);S=fresh();undo=[];persist();fix();render();status('Yalnızca bu cihazda. Giriş yap');toast('Çıkış yapıldı. Kayıtların hesabında duruyor, bu cihazdan kaldırıldı.')}
+const wake=()=>{if(document.visibilityState!=='visible')return;if(later&&!busy()){later=false;render()}if(user)sync();else connect()};
+document.addEventListener('visibilitychange',wake);addEventListener('online',wake);setInterval(wake,3e4);
+const linked=()=>ON&&(!!user||!!meta());
 
 /* ---- olaylar ---- */
 let tt;function toast(m,u){const t=$('#toast');t.innerHTML=esc(m)+(u?'<button data-act="undo">Geri al</button>':'');t.style.display='flex';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',6000)}
@@ -274,6 +373,7 @@ function dl(name,type,txt){const a=document.createElement('a');a.href=URL.create
 const stamp=()=>U(now()).toISOString().slice(0,10),iso=t=>U(t).toISOString().slice(0,19).replace('T',' ');
 function shift(per,at,k){const [a,b]=range(per,at);return(k<0?a-1:b)+off()}
 const ACT={
+  syncnow:()=>sync().then(ok=>{if(ok)toast('Eşitlendi.')}),signout,
   tab:v=>{ui.tab=v;render();scrollTo(0,0)},brush:v=>{ui.brush=v;render()},
   gper:v=>{ui.per=v;ui.cur=null;render()},gnav:v=>{ui.at=shift(ui.per,ui.at,+v);ui.cur=null;render()},gtoday:()=>{ui.at=now();render()},
   sper:v=>{ui.sper=v;render()},snav:v=>{ui.sat=shift(ui.sper,ui.sat,+v);render()},stoday:()=>{ui.sat=now();render()},
@@ -299,7 +399,7 @@ document.addEventListener('change',e=>{const el=e.target,k=el.dataset.ch,v=el.va
   if(k==='ccol'){snap();cat(el.dataset.id).p=v}
   // tıklanan düğmenin olayı kaybolmasın diye çizimi ertele
   save();setTimeout(()=>{fix();render()},k==='cname'?150:0)});
-document.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target),c=f.get('c');
+document.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target),c=f.get('c');if(e.target.dataset.form==='login')return login(f,e.target.querySelector('button'));
   if(e.target.dataset.form==='goal'){snap();S.goals.push({id:uid(),c,h:+f.get('h'),per:f.get('per'),dir:f.get('dir')});commit();toast('Hedef eklendi.',1)}
   else{const m=x=>{const [h,n]=f.get(x).split(':');return h*60+ +n},d=f.getAll('d').map(Number),s=Date.parse(f.get('s'));if(!d.length)return toast('En az bir gün seç.');if(m('f')===m('t'))return toast('Başlangıç ve bitiş aynı olamaz.');
     if(!Number.isFinite(s)||s<now()-3660*D)return toast('Geçerli bir tarih seç.');
@@ -340,12 +440,12 @@ addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{S=clean(JSON.pars
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>render());
 let lastDay=day(now());
 setInterval(()=>{tick();if(drag)return;const d=day(now());if(d!==lastDay){if(day(ui.at)===lastDay)ui.at=now();if(day(ui.sat)===lastDay)ui.sat=now();lastDay=d;if(ui.tab==='grid')render()}},1000);
-setInterval(()=>{if(S.routines.length&&!drag&&runRoutines()){save();if(ui.tab==='grid')render()}},3e4);
+setInterval(()=>{if(S.routines.length&&!drag&&!linked()&&runRoutines()){save();if(ui.tab==='grid')render()}},3e4);
 
 /* logo: çapraz dikişle yazılmış */
 (()=>{const L={i:['1','0','1','1','1'],l:['100','100','100','100','111'],m:['10001','11011','10101','10001','10001'],e:['1111','1000','1110','1000','1111'],k:['1001','1010','1100','1010','1001']};let x=0,p='';for(const ch of 'ilmek'){const g=L[ch];g.forEach((r,y)=>[...r].forEach((b,i)=>{if(b==='1'){const X=(x+i)*6,Y=y*6;p+=`M${X+1} ${Y+1}l4 4m0-4l-4 4`}}));x+=g[0].length+1}
 const s=$('#logo');s.setAttribute('viewBox',`0 0 ${(x-1)*6} 30`);s.innerHTML=`<path d="${p}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>`})();
-if(runRoutines())save();render();if(loadErr)toast('Kayıtlı veri okunamadı; bir kopyası saklandı ve boş bir sayfa açıldı.');
+if(!linked()&&runRoutines())persist();render();if(ON){status(meta()?'Bağlanıyor…':'Yalnızca bu cihazda. Giriş yap');connect()}if(loadErr)toast('Kayıtlı veri okunamadı; bir kopyası saklandı ve boş bir sayfa açıldı.');
 </script>
 </body>
 </html>
